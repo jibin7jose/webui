@@ -215,11 +215,13 @@ export class WebUIElement extends HTMLElement {
     const wantShadow = hasShadow || !!meta.sd;
 
     let root: Node;
+    let renderRoot: Node;
     let isSSR: boolean;
 
     if (hasShadow) {
       // Shadow DOM SSR — declarative shadow root already has content
       root = this.shadowRoot!;
+      renderRoot = root;
       isSSR = true;
     } else if (this.childNodes.length > 0 && !meta.sd) {
       // SSR light-DOM — element already has server-rendered children.
@@ -227,20 +229,20 @@ export class WebUIElement extends HTMLElement {
       // shadow DOM (meta.sd).  When meta.sd is set, existing children
       // are slot content from an SPA partial, not SSR output.
       root = this;
+      renderRoot = root;
       isSSR = true;
-    } else if (wantShadow) {
-      // Shadow DOM client-created (or SPA partial with slot content).
-      // Existing children are slot content — they stay in light DOM
-      // and project through the template's <slot>.
-      root = this.attachShadow({ mode: 'open' });
-      const fragment = this.$parseTemplate(meta);
-      root.appendChild(fragment);
-      isSSR = false;
     } else {
-      // Light DOM client-created — populate from template (no shadow = no link issue)
+      // Client-created template content can be wired before insertion.
       const fragment = this.$parseTemplate(meta);
-      this.appendChild(fragment);
-      root = this;
+      if (wantShadow) {
+        // Shadow DOM client-created (or SPA partial with slot content).
+        // Existing children are slot content — they stay in light DOM
+        // and project through the template's <slot>.
+        root = this.attachShadow({ mode: 'open' });
+      } else {
+        root = this;
+      }
+      renderRoot = fragment;
       isSSR = false;
     }
 
@@ -254,7 +256,7 @@ export class WebUIElement extends HTMLElement {
       this.$root = this.$hydrate(root, meta, getTemplateDom(meta));
 
     } else {
-      this.$root = this.$wire(root, meta);
+      this.$root = this.$wire(renderRoot, meta);
     }
 
     this.$meta = meta;
@@ -268,6 +270,7 @@ export class WebUIElement extends HTMLElement {
     // on the first reactive change instead.
     if (!isSSR) {
       this.$updateInstance(this.$root);
+      if (renderRoot !== root) root.appendChild(renderRoot);
     }
 
     hydrationEnd();
